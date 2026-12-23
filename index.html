@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Black Tide — Pirate Ship Battle</title>
+<style>
+:root{color-scheme:dark;--gold:#f3c66b;--ink:#07131d;--glass:rgba(7,19,29,.72)}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07131d;font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#fff}#stage{position:fixed;inset:0}canvas{display:block;width:100%;height:100%;touch-action:none}
+.hud{position:fixed;inset:0;pointer-events:none;padding:clamp(12px,3vw,28px);display:flex;flex-direction:column;justify-content:space-between}.top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.brand,.stats,.hint,.controls{background:var(--glass);border:1px solid rgba(243,198,107,.22);backdrop-filter:blur(12px);box-shadow:0 12px 40px #0005}.brand{padding:12px 16px;border-radius:14px}.eyebrow{font-size:10px;letter-spacing:.28em;color:var(--gold);font-weight:800}.brand h1{font-family:Georgia,serif;font-size:clamp(20px,4vw,32px);margin:3px 0 0;letter-spacing:.06em}.stats{display:flex;gap:18px;padding:11px 15px;border-radius:14px;font-size:12px}.stat b{display:block;color:var(--gold);font-size:20px}.bottom{display:flex;justify-content:space-between;align-items:end;gap:12px}.hint{padding:10px 13px;border-radius:12px;font-size:12px;color:#d7e3eb;max-width:290px}.controls{pointer-events:auto;border-radius:16px;padding:10px;display:flex;gap:8px}.controls button{border:0;border-radius:11px;padding:13px 19px;font-weight:800;letter-spacing:.08em;cursor:pointer}.fire{background:linear-gradient(135deg,#f6d78a,#c47a30);color:#24170b;min-width:112px}.reset{background:#183142;color:#e9f2f7}.toast{position:fixed;left:50%;top:24%;transform:translate(-50%,-10px);opacity:0;transition:.2s;background:#091b28df;border:1px solid #f3c66b77;color:#ffe3a5;padding:10px 16px;border-radius:30px;font-weight:700;pointer-events:none}.toast.show{opacity:1;transform:translate(-50%,0)}.crosshair{position:fixed;left:50%;top:50%;width:26px;height:26px;transform:translate(-50%,-50%);pointer-events:none;opacity:.7}.crosshair:before,.crosshair:after{content:'';position:absolute;background:#ffe4a0;box-shadow:0 0 8px #f3c66b}.crosshair:before{width:1px;height:26px;left:13px}.crosshair:after{height:1px;width:26px;top:13px}
+@media(max-width:560px){.stats{gap:10px;padding:9px 10px}.stat b{font-size:17px}.hint{max-width:175px;font-size:11px}.controls button{padding:12px 14px}.brand{padding:10px 12px}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
+</head>
+<body>
+<div id="stage"></div>
+<div class="hud"><div class="top"><div class="brand"><div class="eyebrow">THE CARIBBEAN • 1692</div><h1>BLACK TIDE</h1></div><div class="stats"><div class="stat">SCORE<b id="score">0000</b></div><div class="stat">HULL<b id="hull">100%</b></div><div class="stat">AMMO<b id="ammo">∞</b></div></div></div><div class="bottom"><div class="hint">DRAG to aim · TAP FIRE to launch a cannonball<br>Sink the enemy ship. Watch the waves!</div><div class="controls"><button class="reset" id="reset">RESET</button><button class="fire" id="fire">⚓ FIRE</button></div></div></div>
+<div class="crosshair"></div><div class="toast" id="toast">DIRECT HIT!</div>
+<script type="module">
+import * as THREE from 'three';
+const host=document.querySelector('#stage');
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x86b6c5);scene.fog=new THREE.Fog(0x86b6c5,38,115);
+const camera=new THREE.PerspectiveCamera(53,innerWidth/innerHeight,.1,250);camera.position.set(0,9,24);camera.lookAt(0,3,-5);
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:false});renderer.setPixelRatio(Math.min(devicePixelRatio,1.8));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputColorSpace=THREE.SRGBColorSpace;host.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xd9f3ff,0x35465a,2));const sun=new THREE.DirectionalLight(0xffe2ad,2.2);sun.position.set(-12,22,12);sun.castShadow=true;scene.add(sun);
+const sea=new THREE.Mesh(new THREE.PlaneGeometry(220,220,80,80),new THREE.MeshStandardMaterial({color:0x17677b,roughness:.34,metalness:.12}));sea.rotation.x=-Math.PI/2;sea.position.y=-.5;sea.receiveShadow=true;scene.add(sea);
+const waveGeo=sea.geometry;const waveBase=waveGeo.attributes.position.array.slice();
+function mat(c,r=.8){return new THREE.MeshStandardMaterial({color:c,roughness:r})}const wood=mat(0x70452b),darkWood=mat(0x38251d),gold=mat(0xc99a4c),cloth=mat(0xe8dfc9),black=mat(0x151a20),red=mat(0x7c2925);
+function box(parent,w,h,d,m,x,y,z){const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o}
+function cylinder(parent,rt,rb,h,m,x,y,z,seg=10){const o=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,seg),m);o.position.set(x,y,z);o.castShadow=true;parent.add(o);return o}
+function makeShip(enemy=false){const g=new THREE.Group();const hull=new THREE.Mesh(new THREE.ConeGeometry(2.2,8,4),wood);hull.rotation.x=Math.PI/2;hull.rotation.z=Math.PI/4;hull.scale.set(1,.72,1);hull.position.y=.4;g.add(hull);box(g,3.5,.75,6,wood,0,.55,0);box(g,2.6,.45,2.3,darkWood,0,1.05,1.8);box(g,2.5,.35,1.5,gold,0,1.38,2.05);
+for(const x of [-.85,.85]){cylinder(g,.12,.16,7,darkWood,x,4.7,-.1,8);const sail=new THREE.Mesh(new THREE.PlaneGeometry(2.3,3.2),enemy?red:cloth);sail.position.set(x,4.8,-.15);sail.rotation.y=enemy?-.16:.16;g.add(sail);box(g,.08,.08,2.7,darkWood,x,6.35,-.1)}
+box(g,3.2,.18,.2,gold,0,1.1,-2.6);for(let i=0;i<3;i++)cylinder(g,.13,.13,.3,black,-1.3+i*1.3,1.1,-.7,12).rotation.z=Math.PI/2;
+if(enemy){g.position.set(0,0,-27);g.rotation.y=Math.PI;}else{g.position.set(0,0,9)}scene.add(g);return g}
+const player=makeShip(false),enemy=makeShip(true);const cannonballs=[];let score=0,hullHealth=100,aimX=0,aimY=0,shots=0,sunk=false;
+const targetRing=new THREE.Mesh(new THREE.TorusGeometry(2.8,.06,8,64),new THREE.MeshBasicMaterial({color:0xffd27a}));targetRing.position.set(0,1,-25);scene.add(targetRing);
+function updateHud(){document.querySelector('#score').textContent=String(score).padStart(4,'0');document.querySelector('#hull').textContent=hullHealth+'%';document.querySelector('#ammo').textContent='∞'}function toast(t){const el=document.querySelector('#toast');el.textContent=t;el.classList.add('show');setTimeout(()=>el.classList.remove('show'),900)}
+function fire(){if(sunk){toast('TARGET ALREADY SUNK');return}const ball=new THREE.Mesh(new THREE.SphereGeometry(.24,12,10),mat(0x17191c,.35));ball.position.set(player.position.x+aimX*.25,2.1+aimY*.1,5);ball.castShadow=true;scene.add(ball);const dir=new THREE.Vector3(aimX*.055,0.055+aimY*.012,-.62).normalize();cannonballs.push({mesh:ball,velocity:dir.multiplyScalar(.85),life:90});shots++;toast('CANNON FIRED!')}
+function reset(){for(const b of cannonballs)scene.remove(b.mesh);cannonballs.length=0;score=0;hullHealth=100;shots=0;sunk=false;enemy.visible=true;enemy.position.set(0,0,-27);enemy.rotation.y=Math.PI;updateHud();toast('BATTLE RESET')}
+document.querySelector('#fire').addEventListener('click',fire);document.querySelector('#reset').addEventListener('click',reset);
+let dragging=false,lastX=0,lastY=0;renderer.domElement.addEventListener('pointerdown',e=>{dragging=true;lastX=e.clientX;lastY=e.clientY;renderer.domElement.setPointerCapture(e.pointerId)});renderer.domElement.addEventListener('pointermove',e=>{if(!dragging)return;aimX=THREE.MathUtils.clamp(aimX+(e.clientX-lastX)*.012,-1.7,1.7);aimY=THREE.MathUtils.clamp(aimY-(e.clientY-lastY)*.009,-1.5,1.5);lastX=e.clientX;lastY=e.clientY});renderer.domElement.addEventListener('pointerup',()=>dragging=false);renderer.domElement.addEventListener('pointercancel',()=>dragging=false);
+const clock=new THREE.Clock();function animate(){requestAnimationFrame(animate);const t=clock.getElapsedTime();const p=waveGeo.attributes.position;for(let i=0;i<p.count;i++){const x=waveBase[i*3],z=waveBase[i*3+2];p.array[i*3+2]=Math.sin(x*.13+t*1.25)*.19+Math.cos(z*.17+t)*.13}p.needsUpdate=true;waveGeo.computeVertexNormals();player.position.y=Math.sin(t*1.4)*.12;enemy.position.y=Math.sin(t*1.15+1)*.15;targetRing.rotation.z=t*.25;
+for(let i=cannonballs.length-1;i>=0;i--){const b=cannonballs[i];b.mesh.position.add(b.velocity);b.velocity.y-=.004;b.life--;if(b.mesh.position.distanceTo(enemy.position.clone().add(new THREE.Vector3(0,2,0)))<3.3&&!sunk){sunk=true;score+=100;updateHud();toast('DIRECT HIT! +100');enemy.rotation.z=.7;enemy.position.y=-2.5;setTimeout(()=>{enemy.visible=false;toast('ENEMY SHIP SUNK!')},650);scene.remove(b.mesh);cannonballs.splice(i,1);continue}if(b.life<=0||b.mesh.position.y<-.2){scene.remove(b.mesh);cannonballs.splice(i,1)}}
+renderer.render(scene,camera)}animate();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});updateHud();
+</script></body></html>
